@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Maya's Mart: Order Picker</title>
+    <!-- React and Babel -->
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.6/babel.min.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;700;900&display=swap');
+        
+        body, html { 
+            font-family: 'Outfit', sans-serif; 
+            margin: 0; 
+            padding: 0;
+            width: 100vw;
+            height: 100dvh; /* Mobile viewport standard */
+            background-color: #f8fafc; 
+            /* Strict mobile lock to prevent double-tap zoom and text selection */
+            touch-action: manipulation;
+            -webkit-user-select: none;
+            user-select: none;
+            overflow: hidden;
+        }
+
+        /* Animations */
+        .animate-in { animation: fadeIn 0.4s ease-out forwards; }
+        .pop-in { animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes popIn { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: scale(1); } }
+
+        /* Audio Waveform Animation */
+        .waveform-bar {
+            width: 6px;
+            background-color: white;
+            border-radius: 4px;
+            animation: bounceWave 0.6s infinite alternate;
+        }
+        .waveform-bar:nth-child(1) { animation-delay: 0.0s; height: 16px; }
+        .waveform-bar:nth-child(2) { animation-delay: 0.2s; height: 32px; }
+        .waveform-bar:nth-child(3) { animation-delay: 0.4s; height: 24px; }
+        .waveform-bar:nth-child(4) { animation-delay: 0.1s; height: 40px; }
+        .waveform-bar:nth-child(5) { animation-delay: 0.3s; height: 20px; }
+
+        @keyframes bounceWave {
+            0% { transform: scaleY(0.5); opacity: 0.7; }
+            100% { transform: scaleY(1.2); opacity: 1; }
+        }
+
+        /* Packing Animations */
+        .fly-into-box {
+            animation: glideDown 0.8s cubic-bezier(0.55, 0.085, 0.68, 0.53) forwards;
+            pointer-events: none;
+            z-index: 50;
+        }
+        @keyframes glideDown {
+            0% { transform: translateY(0) scale(1) rotate(0deg); opacity: 1; }
+            50% { transform: translateY(100px) scale(0.6) rotate(10deg); opacity: 1; }
+            100% { transform: translateY(200px) scale(0.2) rotate(20deg); opacity: 0; }
+        }
+
+        .tape-seal {
+            animation: stretchTape 0.3s ease-out forwards;
+            transform-origin: left center;
+        }
+        @keyframes stretchTape {
+            from { transform: scaleX(0); opacity: 0; }
+            to { transform: scaleX(1); opacity: 0.9; }
+        }
+
+        /* Persistent Highlight for Selected Item */
+        .selected-glow {
+            box-shadow: 0 0 0 4px #3b82f6, 0 0 20px rgba(59, 130, 246, 0.5);
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+            transform: translateY(-5px);
+        }
+
+        /* Shake Error */
+        .shake { animation: shakeError 0.4s ease-in-out; }
+        @keyframes shakeError {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-6px); }
+            40%, 80% { transform: translateX(6px); }
+        }
+
+        .rack-item {
+            transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .rack-item:active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body>
+    <div id="root" class="w-full h-full flex flex-col"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- Custom Icons & SVG Definitions ---
+        const Icon = ({ name, className = "w-6 h-6" }) => {
+            const icons = {
+                speaker: <><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></>,
+                mic: <><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></>,
+                box: <><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></>,
+                cart: <><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></>
+            };
+            return <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={className}>{icons[name]}</svg>;
+        };
+
+        const ClothingSVG = ({ type, fill }) => {
+            if (type === 'shirt') return <svg viewBox="0 0 24 24" className="w-16 h-16 drop-shadow-md"><path fill={fill} stroke="#1e293b" strokeWidth="1.5" strokeLinejoin="round" d="M20.5 5.5l-4-4h-9l-4 4v4h3v10h11v-10h3z" /></svg>;
+            if (type === 'pants') return <svg viewBox="0 0 24 24" className="w-16 h-16 drop-shadow-md"><path fill={fill} stroke="#1e293b" strokeWidth="1.5" strokeLinejoin="round" d="M6 2h12v4l-2 16h-4v-10h-0.5v10h-4l-2-16z" /></svg>;
+            if (type === 'dress') return <svg viewBox="0 0 24 24" className="w-16 h-16 drop-shadow-md"><path fill={fill} stroke="#1e293b" strokeWidth="1.5" strokeLinejoin="round" d="M15 3h-6l-3 7v1h2l-2 10h12l-2-10h2v-1l-3-7z" /></svg>;
+            return null;
+        };
+
+        // --- Audio System ---
+        const AudioEngine = {
+            ctx: null,
+            init() {
+                if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+            },
+            playPop() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(600, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1200, this.ctx.currentTime + 0.1);
+                gain.gain.setValueAtTime(0, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.3, this.ctx.currentTime + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.2);
+                osc.start(); osc.stop(this.ctx.currentTime + 0.2);
+            },
+            playTapeSnap() {
+                // Creates a satisfying noisy "snap" for packing tape
+                if (!this.ctx) return;
+                const bufferSize = this.ctx.sampleRate * 0.2; // 200ms
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1; // White noise
+                }
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+                
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(1000, this.ctx.currentTime);
+                filter.frequency.linearRampToValueAtTime(8000, this.ctx.currentTime + 0.1);
+
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(0, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.5, this.ctx.currentTime + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.2);
+
+                noise.connect(filter); filter.connect(gain); gain.connect(this.ctx.destination);
+                noise.start();
+            },
+            playSuccess() {
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.type = 'square';
+                [523.25, 659.25, 880.00, 1046.50].forEach((f, i) => {
+                    osc.frequency.setValueAtTime(f, this.ctx.currentTime + (i * 0.1));
+                });
+                gain.gain.setValueAtTime(0, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.1, this.ctx.currentTime + 0.1);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.5);
+                osc.start(); osc.stop(this.ctx.currentTime + 0.5);
+            },
+            speak(text) {
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.rate = 0.85; 
+                    window.speechSynthesis.speak(utterance);
+                }
+            }
+        };
+
+        // --- Game Data ---
+        const LEVELS = [
+            {
+                order: "I need a brown sweater.",
+                targetAdjective: "brown sweater",
+                targetItemType: "shirt",
+                targetFill: "#78350f",
+                options: [
+                    { id: '1', type: 'shirt', fill: '#78350f', isTarget: true },
+                    { id: '2', type: 'pants', fill: '#3b82f6', isTarget: false },
+                    { id: '3', type: 'shirt', fill: '#facc15', isTarget: false }
+                ]
+            },
+            {
+                order: "Give me black and white checked pants.",
+                targetAdjective: "black and white checked pants",
+                targetItemType: "pants",
+                targetFill: "url(#checked)",
+                options: [
+                    { id: '4', type: 'dress', fill: 'url(#striped)', isTarget: false },
+                    { id: '5', type: 'pants', fill: 'url(#checked)', isTarget: true },
+                    { id: '6', type: 'pants', fill: '#ef4444', isTarget: false }
+                ]
+            },
+            {
+                order: "I would like a long yellow shirt.",
+                targetAdjective: "long yellow shirt",
+                targetItemType: "shirt",
+                targetFill: "#facc15",
+                options: [
+                    { id: '7', type: 'shirt', fill: '#facc15', isTarget: true },
+                    { id: '8', type: 'dress', fill: '#22c55e', isTarget: false },
+                    { id: '9', type: 'shirt', fill: '#3b82f6', isTarget: false }
+                ]
+            },
+            {
+                order: "Do you have a short striped dress?",
+                targetAdjective: "short striped dress",
+                targetItemType: "dress",
+                targetFill: "url(#striped)",
+                options: [
+                    { id: '10', type: 'pants', fill: 'url(#checked)', isTarget: false },
+                    { id: '11', type: 'dress', fill: '#facc15', isTarget: false },
+                    { id: '12', type: 'dress', fill: 'url(#striped)', isTarget: true }
+                ]
+            }
+        ];
+
+        // --- Main App Component ---
+        function App() {
+            const [view, setView] = useState('permissions'); // permissions, start, play, end
+            const [levelIdx, setLevelIdx] = useState(0);
+            
+            // Gameplay State
+            const [selectedItemId, setSelectedItemId] = useState(null);
+            const [isListening, setIsListening] = useState(false);
+            const [transcript, setTranscript] = useState("");
+            const [packState, setPackState] = useState('idle'); // idle, packing, sealed
+            const [feedbackMsg, setFeedbackMsg] = useState("");
+            
+            const currentLevel = LEVELS[levelIdx];
+            const targetPhrase = `Here is your ${currentLevel?.targetAdjective}`;
+
+            const initLevel = (idx) => {
+                AudioEngine.init();
+                setLevelIdx(idx);
+                setSelectedItemId(null);
+                setTranscript("");
+                setPackState('idle');
+                setFeedbackMsg("");
+                setView('play');
+                
+                // Read customer order
+                setTimeout(() => AudioEngine.speak(LEVELS[idx].order), 600);
+            };
+
+            const startListening = () => {
+                if (packState !== 'idle') return;
+                
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (!SpeechRecognition) {
+                    setFeedbackMsg("Mic not supported. Tap to skip.");
+                    setTimeout(() => processSuccess(), 1500); // Fallback for unsupported browsers
+                    return;
+                }
+
+                if (!selectedItemId) {
+                    setFeedbackMsg("Tap an item on the rack first!");
+                    AudioEngine.playPop();
+                    setTimeout(() => setFeedbackMsg(""), 2000);
+                    return;
+                }
+
+                const recognition = new SpeechRecognition();
+                recognition.lang = 'en-US';
+                recognition.interimResults = false;
+
+                recognition.onstart = () => {
+                    setIsListening(true);
+                    setFeedbackMsg("Listening...");
+                };
+
+                recognition.onresult = (event) => {
+                    const result = event.results[0][0].transcript.toLowerCase();
+                    setTranscript(result);
+                    evaluateSpeech(result);
+                };
+
+                recognition.onerror = (e) => {
+                    setIsListening(false);
+                    setFeedbackMsg("Didn't catch that. Try again.");
+                    console.log("Mic Error: ", e);
+                };
+
+                recognition.onend = () => setIsListening(false);
+                recognition.start();
+            };
+
+            const evaluateSpeech = (spokenText) => {
+                const cleanSpoken = spokenText.replace(/[.,?!]/g, '').trim();
+                const cleanTarget = targetPhrase.toLowerCase().replace(/[.,?!]/g, '').trim();
+                
+                // We check if they said the target frame OR at least the core adjective/noun
+                const matchesTarget = cleanSpoken.includes(cleanTarget) || cleanSpoken.includes(currentLevel.targetAdjective.toLowerCase());
+                
+                const selectedItem = currentLevel.options.find(opt => opt.id === selectedItemId);
+
+                if (matchesTarget && selectedItem.isTarget) {
+                    processSuccess();
+                } else if (!selectedItem.isTarget) {
+                    setFeedbackMsg("Wrong item! Check the order.");
+                } else {
+                    setFeedbackMsg(`Say: "${targetPhrase}"`);
+                }
+            };
+
+            const processSuccess = () => {
+                setFeedbackMsg("Perfect!");
+                setPackState('packing');
+                
+                // Step 1: Fly into box
+                setTimeout(() => {
+                    setPackState('sealed');
+                    AudioEngine.playTapeSnap();
+                }, 800);
+
+                // Step 2: Next Level
+                setTimeout(() => {
+                    if (levelIdx + 1 < LEVELS.length) {
+                        initLevel(levelIdx + 1);
+                    } else {
+                        AudioEngine.playSuccess();
+                        setView('end');
+                    }
+                }, 2000);
+            };
+
+            const handleItemTap = (id) => {
+                if (packState !== 'idle') return;
+                AudioEngine.playPop();
+                setSelectedItemId(id);
+                setFeedbackMsg("");
+            };
+
+            // --- Views ---
+            if (view === 'permissions') {
+                return (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center animate-in bg-slate-800 text-white">
+                        <div className="w-24 h-24 bg-blue-500 rounded-full flex items-center justify-center mb-6 shadow-xl pop-in">
+                            <Icon name="mic" className="w-12 h-12" />
+                        </div>
+                        <h1 className="text-3xl font-black mb-4">Microphone Access</h1>
+                        <p className="text-lg text-slate-300 font-bold mb-10 max-w-xs">When prompted, please tap <strong>"Allow"</strong> so you can speak to the customers.</p>
+                        <button 
+                            onClick={() => setView('start')}
+                            className="bg-green-500 text-white text-2xl font-black px-10 py-4 rounded-full shadow-[0_6px_0_0_#15803d] active:shadow-[0_0px_0_0_#15803d] active:translate-y-2 transition-all w-full max-w-xs uppercase tracking-widest"
+                        >
+                            Got It!
+                        </button>
+                    </div>
+                );
+            }
+
+            if (view === 'start') {
+                return (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center animate-in bg-blue-600 text-white">
+                        <div className="w-32 h-32 bg-white rounded-3xl flex items-center justify-center mb-6 shadow-2xl rotate-6 pop-in text-blue-600">
+                            <Icon name="cart" className="w-16 h-16" />
+                        </div>
+                        <h1 className="text-5xl font-black mb-4 tracking-tight drop-shadow-md">Maya's Mart</h1>
+                        <p className="text-xl text-blue-100 font-bold mb-10 max-w-sm">Listen to the order, select the right clothes, and speak to confirm!</p>
+                        <button 
+                            onClick={() => initLevel(0)}
+                            className="bg-yellow-400 text-yellow-900 text-3xl font-black px-12 py-5 rounded-full shadow-[0_8px_0_0_#ca8a04] active:shadow-[0_0px_0_0_#ca8a04] active:translate-y-2 transition-all w-full max-w-xs uppercase tracking-widest"
+                        >
+                            Start Shift
+                        </button>
+                    </div>
+                );
+            }
+
+            if (view === 'end') {
+                return (
+                    <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center animate-in bg-green-500 text-white">
+                        <div className="text-9xl mb-6 animate-bounce drop-shadow-xl">📦</div>
+                        <h1 className="text-5xl font-black mb-4 drop-shadow-md">Shift Complete!</h1>
+                        <p className="text-2xl text-green-100 font-bold mb-12">All orders packed successfully.</p>
+                        <button 
+                            onClick={() => initLevel(0)}
+                            className="bg-white text-green-600 text-2xl font-black px-10 py-5 rounded-full shadow-[0_8px_0_0_#dcfce7] active:shadow-[0_0px_0_0_#dcfce7] active:translate-y-2 transition-all w-full max-w-xs"
+                        >
+                            Play Again
+                        </button>
+                    </div>
+                );
+            }
+
+            // Play View
+            return (
+                <div className="w-full h-full flex flex-col relative max-w-md mx-auto shadow-2xl bg-white">
+                    
+                    {/* SVG Patterns for Clothing */}
+                    <svg width="0" height="0" className="absolute">
+                        <defs>
+                            <pattern id="striped" width="8" height="8" patternUnits="userSpaceOnUse">
+                                <rect width="8" height="8" fill="white" />
+                                <path d="M 0,0 L 0,8" stroke="#ef4444" strokeWidth="4" />
+                            </pattern>
+                            <pattern id="checked" width="12" height="12" patternUnits="userSpaceOnUse">
+                                <rect width="12" height="12" fill="white" />
+                                <rect width="6" height="6" fill="#1e293b" />
+                                <rect x="6" y="6" width="6" height="6" fill="#1e293b" />
+                            </pattern>
+                        </defs>
+                    </svg>
+
+                    {/* Top Bar */}
+                    <div className="flex justify-between items-center px-4 py-3 bg-slate-800 text-white shrink-0 shadow-md">
+                        <div className="font-black tracking-widest text-sm text-yellow-400 uppercase flex items-center gap-2">
+                            <Icon name="cart" className="w-5 h-5" /> Order {levelIdx + 1}/{LEVELS.length}
+                        </div>
+                    </div>
+
+                    {/* Customer Chat Bubble */}
+                    <div className="bg-slate-100 p-4 shrink-0 border-b border-slate-200">
+                        <div className="flex gap-3 items-start max-w-sm mx-auto">
+                            <div className="w-10 h-10 bg-indigo-500 rounded-full flex shrink-0 items-center justify-center text-white font-bold shadow-sm">
+                                C
+                            </div>
+                            <div className="bg-white p-3 rounded-2xl rounded-tl-none shadow-sm border border-slate-200 flex-1">
+                                <p className="font-bold text-slate-700 text-lg">"{currentLevel.order}"</p>
+                                <button onClick={() => AudioEngine.speak(currentLevel.order)} className="mt-2 text-indigo-600 flex items-center gap-1 text-xs font-black uppercase">
+                                    <Icon name="speaker" className="w-4 h-4" /> Replay
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Clothing Rack Area */}
+                    <div className="flex-1 flex flex-col justify-center items-center p-4 bg-white relative">
+                        <div className="w-full max-w-sm flex justify-around items-end h-32 border-t-8 border-slate-300 pt-4 relative">
+                            {currentLevel.options.map((item) => (
+                                <button 
+                                    key={item.id}
+                                    onClick={() => handleItemTap(item.id)}
+                                    className={`rack-item bg-slate-50 border-2 rounded-xl p-3 flex flex-col items-center
+                                        ${selectedItemId === item.id ? 'selected-glow' : 'border-slate-200 shadow-sm'}
+                                        ${packState === 'packing' && selectedItemId === item.id ? 'fly-into-box' : ''}
+                                    `}
+                                    disabled={packState !== 'idle'}
+                                >
+                                    <ClothingSVG type={item.type} fill={item.fill} />
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Speaking / Mic Area */}
+                    <div className="shrink-0 p-6 bg-blue-50 border-t-4 border-blue-100 flex flex-col items-center justify-center relative min-h-[160px]">
+                        
+                        {/* Target Phrase Guide */}
+                        <div className="absolute top-2 w-full text-center">
+                            <p className="text-xs font-black text-blue-400 uppercase tracking-widest mb-1">Target Phrase</p>
+                            <p className="font-bold text-blue-900">"{targetPhrase}"</p>
+                        </div>
+
+                        {/* Mic Button & Waveform */}
+                        {!isListening ? (
+                            <button 
+                                onClick={startListening}
+                                disabled={packState !== 'idle'}
+                                className={`mt-8 w-20 h-20 rounded-full flex items-center justify-center text-white shadow-[0_6px_0_0_rgba(0,0,0,0.2)] transition-transform active:translate-y-1 active:shadow-none
+                                    ${packState !== 'idle' ? 'bg-slate-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-500'}
+                                `}
+                            >
+                                <Icon name="mic" className="w-10 h-10" />
+                            </button>
+                        ) : (
+                            <div className="mt-8 w-48 h-20 bg-blue-600 rounded-full flex items-center justify-center gap-2 shadow-inner">
+                                <div className="waveform-bar"></div>
+                                <div className="waveform-bar"></div>
+                                <div className="waveform-bar"></div>
+                                <div className="waveform-bar"></div>
+                                <div className="waveform-bar"></div>
+                            </div>
+                        )}
+
+                        {/* Feedback / Transcript */}
+                        <p className={`mt-4 font-black h-6 ${feedbackMsg.includes("Perfect") ? 'text-green-600' : 'text-rose-500'}`}>
+                            {feedbackMsg || transcript}
+                        </p>
+                    </div>
+
+                    {/* Shipping Box Area */}
+                    <div className="shrink-0 h-[15dvh] bg-amber-800 flex items-end justify-center relative overflow-hidden">
+                        {/* The Box visual */}
+                        <div className="w-48 h-24 bg-amber-600 border-x-4 border-t-4 border-amber-700 rounded-t-lg relative flex items-center justify-center shadow-lg">
+                            <Icon name="box" className="w-12 h-12 text-amber-800/50" />
+                            {/* Tape that appears when sealed */}
+                            {packState === 'sealed' && (
+                                <div className="absolute top-0 left-0 w-full h-6 bg-white/40 backdrop-blur-sm tape-seal border-y border-white/60"></div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
